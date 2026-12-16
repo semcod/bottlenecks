@@ -1,0 +1,5 @@
+# Optional runtime pilot for Python 3.11+. Install the host first.
+# python -m pip install --find-links /path/to/approved-wheels -r tests/apifit/requirements.txt
+# Supply the approved wheel and its dependencies locally. Never resolve a public namesake.
+--no-index
+apifit==0.4.1

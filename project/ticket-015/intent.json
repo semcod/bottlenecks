@@ -1,0 +1,84 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-015",
+  "summary": "Use ApiFit for bounded bilingual ask intents",
+  "workstream": "application",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-015/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "src/bottlenecks/ask_profile.py",
+    "src/bottlenecks/nl.py",
+    "tests/apifit/requirements.txt",
+    "tests/test_apifit_ask.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "9ba195c8b4b6c94c540a17e1c7f015557e12749e",
+    "targetBranch": "main",
+    "outcome": "Use ApiFit for bounded bilingual ask intents",
+    "nonGoals": [
+      "No shell execution, change of authorization or mandatory network dependency for default installations."
+    ],
+    "complexity": "L",
+    "estimatedMinutes": 40,
+    "budgets": {
+      "maxAffectedComponents": 1,
+      "maxImplementationFiles": 4,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 1
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Resolve explicit read-only requests via ApiFit and bind the selected operation to the existing native parser. Keep unsupported language on the existing path. Test with and without the private package.",
+      "components": [
+        {
+          "name": "bottlenecks",
+          "paths": [
+            "src/bottlenecks/ask_profile.py",
+            "src/bottlenecks/nl.py",
+            "tests/apifit/requirements.txt",
+            "tests/test_apifit_ask.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Omit the optional pilot requirements and use the native parser."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_apifit_ask.py"
+        ],
+        "evidence": "Use the ApiFit library as a pinned optional pilot dependency for exact Polish and English queries."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q"
+        ],
+        "evidence": "Keep native DSL and negation handling, verify operation allowlists and behavior without the dependency."
+      }
+    ]
+  }
+}

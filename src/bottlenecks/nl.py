@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from . import ask_profile
 from .dsl import DSLCommand
 from .registry import ActionRegistry
 
@@ -212,6 +213,11 @@ class IntentParser:
         if self.negation.matches(words, folded):
             self.last_trace = {"rejected": "negation"}
             return None
+        shortcut = ask_profile.resolve(clean, self.registry, self.lexicon)
+        if shortcut is not None:
+            self.last_trace = {"resolver": "apifit", "chosen": shortcut.action_id, "missing": [],
+                               "candidates": [shortcut.action_id], "slots": Slots().__dict__}
+            return shortcut
         candidates = self._candidates(words, folded)
         slots = self.extract_slots(clean, {w for c in candidates for w in c[3]})
         order = self._order(candidates, slots, words, folded)
