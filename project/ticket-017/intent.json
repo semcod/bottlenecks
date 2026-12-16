@@ -1,0 +1,80 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-017",
+  "summary": "Reduce fuzzy matching cost in bilingual ask while preserving ApiFit routing",
+  "workstream": "application",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-017/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "src/bottlenecks/nl.py",
+    "tests/test_ask_matching.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "9c84c1400f67227538927bfefe252167062fab85",
+    "targetBranch": "main",
+    "outcome": "Reduce fuzzy matching cost in bilingual ask while preserving ApiFit routing",
+    "nonGoals": [
+      "No remote inference, shell execution, GitHub sync, or publication of any wheel."
+    ],
+    "complexity": "L",
+    "estimatedMinutes": 40,
+    "budgets": {
+      "maxAffectedComponents": 1,
+      "maxImplementationFiles": 2,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Use a bounded one-edit comparison for fallback stem matching. Keep ApiFit, negation, direct DSL and confirmation rules intact.",
+      "components": [
+        {
+          "name": "ask",
+          "paths": [
+            "src/bottlenecks/nl.py",
+            "tests/test_ask_matching.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert this ticket to restore the previous interface."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_ask_matching.py"
+        ],
+        "evidence": "Match the original prefix distance predicate for exact matches, substitutions, insertions and deletions."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/test_ask_matching.py"
+        ],
+        "evidence": "Verify bilingual routing and compare the same parser workloads before and after the change."
+      }
+    ]
+  }
+}

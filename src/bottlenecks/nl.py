@@ -49,8 +49,7 @@ class _Stems:
     """
 
     def __init__(self, stems: Sequence[str], fuzzy: bool = False) -> None:
-        self.prefix, self.exact, self.phrase = [], set(), []
-        self.fuzzy = fuzzy
+        prefixes, self.exact, self.phrase = [], set(), []
         for raw in stems:
             s = fold(raw)
             if " " in s:
@@ -58,29 +57,33 @@ class _Stems:
             elif s.endswith("$"):
                 self.exact.add(s[:-1])
             else:
-                self.prefix.append(s)
+                prefixes.append(s)
+        self._prefixes = tuple(prefixes)
+        self._typo_stems = tuple(p for p in prefixes if len(p) >= 5) if fuzzy else ()
 
     def matches(self, words: Sequence[str], text: str) -> List[str]:
         hit = [p for p in self.phrase if p in text]
         for w in words:
-            if w in self.exact:
+            if w in self.exact or w.startswith(self._prefixes):
                 hit.append(w)
-            elif any(w.startswith(p) for p in self.prefix):
-                hit.append(w)
-            elif self.fuzzy and len(w) >= 5 and any(
-                    len(p) >= 5 and _levenshtein(w[:len(p)], p) <= 1 for p in self.prefix):
+            elif self._typo_stems and len(w) >= 5 and any(
+                    _matches_prefix_with_typo(w, p) for p in self._typo_stems):
                 hit.append(w)
         return hit
 
 
-def _levenshtein(a: str, b: str) -> int:
-    prev = list(range(len(b) + 1))
-    for i, ca in enumerate(a, 1):
-        cur = [i]
-        for j, cb in enumerate(b, 1):
-            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
-        prev = cur
-    return prev[-1]
+def _matches_prefix_with_typo(word: str, stem: str) -> bool:
+    """Test distance <= 1 between word[:len(stem)] and stem in one pass."""
+    size = len(stem)
+    if len(word) < size - 1:
+        return False
+    # Truncation permits only a substitution or a single missing character.
+    # After the first mismatch the entire remaining suffix must match.
+    for i, (actual, expected) in enumerate(zip(word, stem)):
+        if actual != expected:
+            start = i if len(word) < size else i + 1
+            return word.startswith(stem[i + 1:], start)
+    return True
 
 
 def _words(folded: str) -> List[str]:
