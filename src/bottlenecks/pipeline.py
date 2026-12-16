@@ -11,6 +11,8 @@ Two models are supported:
 
 from __future__ import annotations
 
+from bisect import bisect_left
+from collections import Counter, deque
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .models import Bottleneck, Report
@@ -38,10 +40,10 @@ def _toposort(graph: Dict[str, Dict[str, Any]]) -> List[str]:
     for n, t in graph.items():
         for d in t["deps"]:
             children[d].append(n)
-    ready = sorted(n for n, k in indeg.items() if k == 0)
+    ready = deque(sorted(n for n, k in indeg.items() if k == 0))
     order: List[str] = []
     while ready:
-        n = ready.pop(0)
+        n = ready.popleft()
         order.append(n)
         for c in sorted(children[n]):
             indeg[c] -= 1
@@ -109,8 +111,10 @@ def analyze_dag(tasks: Sequence[Mapping[str, Any]], workers: Optional[int] = Non
                 metrics={"duration": dur, "share": round(share, 4)}))
     total = len(graph)
     for name, kids in children.items():
-        descendants = _descendants(name, children)
-        if total > 3 and len(descendants) / (total - 1) >= 0.5 and len(kids) >= 2:
+        # Only branching nodes can be choke points. Walking every suffix of a
+        # serial queue makes an otherwise linear analysis quadratic.
+        descendants = _descendants(name, children) if total > 3 and len(kids) >= 2 else ()
+        if descendants and len(descendants) / (total - 1) >= 0.5:
             ratio = len(descendants) / (total - 1)
             report.items.append(Bottleneck(
                 "pipeline", "choke-point", name,
@@ -368,16 +372,34 @@ def _operation_findings(op: str, s: Dict[str, Any], n_ops: int, min_share: float
 
 
 def _lineage_graph(runs: List[Dict[str, Any]]):
-    """Producer→consumer edges where a run's ``URN_OUT`` is another run's ``URN_IN``."""
-    producer: Dict[str, Dict[str, Any]] = {}
-    for r in sorted(runs, key=lambda r: r["end"]):
-        for urn in r["outputs"]:
-            if urn and not urn.startswith("urn:bottlenecks:finding:"):
-                producer.setdefault(urn, r)
-    by_id = {r["id"]: r for r in runs}
+    """Infer a handoff from the latest completed producer of each input URN.
+
+    Repeated outputs occur on retries. Resolve them at consumer start, even for
+    out-of-order logs. For simultaneous zero-length events impose a stable ID
+    order to avoid self-links and cycles. Ambiguous IDs keep their operation
+    statistics but cannot identify a lineage endpoint.
+    """
+    counts = Counter(r["id"] for r in runs if isinstance(r["id"], str) and r["id"])
+    by_id = {r["id"]: r for r in runs if isinstance(r["id"], str) and counts[r["id"]] == 1}
+    producers: Dict[str, List[Tuple[float, float, str]]] = {}
+    for run in by_id.values():
+        for urn in run["outputs"]:
+            if isinstance(urn, str) and urn and not urn.startswith("urn:bottlenecks:finding:"):
+                producers.setdefault(urn, []).append((run["end"], run["start"], run["id"]))
+    for history in producers.values():
+        history.sort()
+
     tasks, edges = [], []
-    for r in runs:
-        deps = sorted({producer[u]["id"] for u in r["inputs"] if u in producer and producer[u]["id"] != r["id"]})
+    for r in by_id.values():
+        dependencies = set()
+        for urn in r["inputs"]:
+            if not isinstance(urn, str) or urn not in producers:
+                continue
+            history = producers[urn]
+            index = bisect_left(history, (r["start"], r["start"], r["id"]))
+            if index:
+                dependencies.add(history[index - 1][2])
+        deps = sorted(dependencies)
         tasks.append({"name": r["id"], "duration": r["dur"], "deps": deps})
         edges.extend((by_id[d], r) for d in deps)
     return by_id, tasks, edges
