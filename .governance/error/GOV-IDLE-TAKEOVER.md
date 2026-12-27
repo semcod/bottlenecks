@@ -71,11 +71,13 @@ reconciliation rather than overwriting a current owner.
 
 ```json
 "coordination": {
-  "idleTakeover": { "enabled": true, "idleMinutes": 15, "leaseMinutes": 120 }
+  "idleTakeover": { "enabled": true, "idleMinutes": 10, "leaseMinutes": 120 }
 }
 ```
 
-The default and hub manifests carry these values; the manifest schema bounds
+The default and hub manifests carry these values. An upgrade keeps the value a
+repository already has, so an existing adopter changes `idleMinutes` in its own
+`.governance/manifest.json` through a ticket. The manifest schema bounds
 them (`idleMinutes` 5–240, `leaseMinutes` 15–480 and greater than
 `idleMinutes`). The script has no built-in threshold and no validator of its
 own: it applies the pinned `governance_check.idle_takeover_policy_valid`, so a

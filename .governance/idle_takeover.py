@@ -693,7 +693,12 @@ def continue_local_lease(root: Path, request_path: Path, actor: str, session: st
         subject = request
         files = intent = None
     path = primary / ".subactor/leases" / (worktree_id + ".json")
-    require(not request_path.is_relative_to(primary), "Request must be outside the repository")
+    outside = primary.parent / "idle-takeover-requests" / request_path.name
+    require(
+        not request_path.is_relative_to(primary),
+        f"Request must be outside the repository; place it at {outside} "
+        f"(outside {primary}) and rerun with --request {outside}",
+    )
     digest = hashlib.sha256(json.dumps({"request": request, "actor": actor, "session": session},
                                        sort_keys=True).encode()).hexdigest()
     receipt_dir = primary / ".subactor/receipts/lease-continuation"
