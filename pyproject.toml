@@ -47,8 +47,8 @@ pythonpath = [".", "src"]
 addopts = "-p wellmanifest_governance"
 
 [tool.wellmanifest]
-standard = "0.20.186"
-revision = "d27c2562dc9f0d4caa8c0ce77be9db98658e29ac"
+standard = "0.20.187"
+revision = "e7895913f0be893087defc5517ccdee5f36a7b0f"
 gate = "project/governance-check.sh"
 
 [tool.costs]
