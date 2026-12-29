@@ -1,0 +1,90 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-023",
+  "summary": "add typed outputSchema contracts to src/dockuri.json for FLOW-DIAGNOSTICS",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-023/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "src/dockuri.json",
+    "tests/test_dockuri_manifest.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "840c4083767af07766d06671b869664f4249d5eb",
+    "targetBranch": "main",
+    "outcome": "Add strict typed Draft 2020-12 outputSchema definitions to all six operations in src/dockuri.json and validate live positive/negative conformance in tests/test_dockuri_manifest.py without editing runtime code or granting execution authority.",
+    "nonGoals": [
+      "Do not modify src/bottlenecks/*.py runtime modules.",
+      "Do not grant execution, review, merge, or acceptance authority.",
+      "Do not add runtime dependencies."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 15,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Type every operation outputSchema in src/dockuri.json against the exact Bottleneck/Report/render return structures and verify live outputs with jsonschema Draft202012Validator in .venv pytest (gracefully optional under stdlib unittest).",
+      "components": [
+        {
+          "name": "bottlenecks-dockuri-catalog",
+          "paths": [
+            "src/dockuri.json",
+            "tests/test_dockuri_manifest.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the merge commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src python3 -m unittest discover -s tests -p 'test_dockuri_manifest.py' -v"
+        ],
+        "evidence": "All six operations in src/dockuri.json declare valid typed outputSchemas."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src .venv/bin/python -m pytest -q -p no:cacheprovider tests"
+        ],
+        "evidence": "Full pytest suite passes including Draft202012Validator positive and negative checks."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "PYTHONDONTWRITEBYTECODE=1 wellman check",
+          "PYTHONDONTWRITEBYTECODE=1 ./project/governance-check.sh"
+        ],
+        "evidence": "0 errors in wellman check and GOV-PASS from governance-check.sh."
+      }
+    ]
+  }
+}

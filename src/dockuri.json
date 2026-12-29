@@ -36,6 +36,60 @@
             "minimum": 1
           }
         }
+      },
+      "outputSchema": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "domain",
+            "kind",
+            "location",
+            "message",
+            "score",
+            "severity",
+            "suggestion",
+            "metrics"
+          ],
+          "properties": {
+            "domain": {
+              "type": "string",
+              "minLength": 1
+            },
+            "kind": {
+              "type": "string",
+              "minLength": 1
+            },
+            "location": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "score": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "severity": {
+              "type": "string",
+              "enum": [
+                "info",
+                "low",
+                "medium",
+                "high",
+                "critical"
+              ]
+            },
+            "suggestion": {
+              "type": "string"
+            },
+            "metrics": {
+              "type": "object"
+            }
+          }
+        }
       }
     },
     {
@@ -55,6 +109,89 @@
         "properties": {
           "spec": {
             "type": "object"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "summary",
+          "count",
+          "worst_severity",
+          "items"
+        ],
+        "properties": {
+          "summary": {
+            "type": "object"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "worst_severity": {
+            "type": "string",
+            "enum": [
+              "info",
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "domain",
+                "kind",
+                "location",
+                "message",
+                "score",
+                "severity",
+                "suggestion",
+                "metrics"
+              ],
+              "properties": {
+                "domain": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "kind": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "location": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "score": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "severity": {
+                  "type": "string",
+                  "enum": [
+                    "info",
+                    "low",
+                    "medium",
+                    "high",
+                    "critical"
+                  ]
+                },
+                "suggestion": {
+                  "type": "string"
+                },
+                "metrics": {
+                  "type": "object"
+                }
+              }
+            }
           }
         }
       }
@@ -89,6 +226,180 @@
           "min_share": {
             "type": "number",
             "minimum": 0
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "summary",
+          "count",
+          "worst_severity",
+          "items"
+        ],
+        "properties": {
+          "summary": {
+            "type": "object",
+            "required": [
+              "check_episodes",
+              "duration_coverage",
+              "events"
+            ],
+            "properties": {
+              "check_episodes": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "opened",
+                  "recovered",
+                  "without_observed_recovery"
+                ],
+                "properties": {
+                  "opened": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "recovered": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "without_observed_recovery": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              },
+              "duration_coverage": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "parsed_records",
+                  "matching_logs",
+                  "other_kinds",
+                  "outside_prefix",
+                  "missing_bounds",
+                  "invalid_bounds",
+                  "measured"
+                ],
+                "properties": {
+                  "parsed_records": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "matching_logs": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "other_kinds": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "outside_prefix": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "missing_bounds": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "invalid_bounds": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "measured": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              },
+              "events": {
+                "type": "object",
+                "required": [
+                  "runs",
+                  "operations"
+                ],
+                "properties": {
+                  "runs": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "operations": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "additionalProperties": true
+              }
+            }
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "worst_severity": {
+            "type": "string",
+            "enum": [
+              "info",
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "domain",
+                "kind",
+                "location",
+                "message",
+                "score",
+                "severity",
+                "suggestion",
+                "metrics"
+              ],
+              "properties": {
+                "domain": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "kind": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "location": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "score": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "severity": {
+                  "type": "string",
+                  "enum": [
+                    "info",
+                    "low",
+                    "medium",
+                    "high",
+                    "critical"
+                  ]
+                },
+                "suggestion": {
+                  "type": "string"
+                },
+                "metrics": {
+                  "type": "object"
+                }
+              }
+            }
           }
         }
       }
@@ -129,6 +440,89 @@
             "minimum": 2
           }
         }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "summary",
+          "count",
+          "worst_severity",
+          "items"
+        ],
+        "properties": {
+          "summary": {
+            "type": "object"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "worst_severity": {
+            "type": "string",
+            "enum": [
+              "info",
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "domain",
+                "kind",
+                "location",
+                "message",
+                "score",
+                "severity",
+                "suggestion",
+                "metrics"
+              ],
+              "properties": {
+                "domain": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "kind": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "location": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "score": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "severity": {
+                  "type": "string",
+                  "enum": [
+                    "info",
+                    "low",
+                    "medium",
+                    "high",
+                    "critical"
+                  ]
+                },
+                "suggestion": {
+                  "type": "string"
+                },
+                "metrics": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
       }
     },
     {
@@ -163,6 +557,89 @@
           },
           "swap_warn": {
             "type": "number"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "summary",
+          "count",
+          "worst_severity",
+          "items"
+        ],
+        "properties": {
+          "summary": {
+            "type": "object"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "worst_severity": {
+            "type": "string",
+            "enum": [
+              "info",
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "domain",
+                "kind",
+                "location",
+                "message",
+                "score",
+                "severity",
+                "suggestion",
+                "metrics"
+              ],
+              "properties": {
+                "domain": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "kind": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "location": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "score": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "severity": {
+                  "type": "string",
+                  "enum": [
+                    "info",
+                    "low",
+                    "medium",
+                    "high",
+                    "critical"
+                  ]
+                },
+                "suggestion": {
+                  "type": "string"
+                },
+                "metrics": {
+                  "type": "object"
+                }
+              }
+            }
           }
         }
       }
@@ -208,6 +685,9 @@
             "minimum": 1
           }
         }
+      },
+      "outputSchema": {
+        "type": "string"
       }
     }
   ]
