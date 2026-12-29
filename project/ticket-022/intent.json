@@ -1,0 +1,91 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-022",
+  "summary": "Add read-only DockURI v1 catalog and live conformance tests for Bottlenecks",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-022/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "src/dockuri.json",
+    "tests/test_dockuri_manifest.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "f3921afb3c971e524d9b897eaa4e51e4c3ffabff",
+    "targetBranch": "main",
+    "outcome": "Expose a closed, non-authoritative DockURI v1 read-only catalog at src/dockuri.json for six Bottlenecks analysis and rendering helpers with zero-skip live conformance tests.",
+    "nonGoals": [
+      "Grant execution, review, merge, or approval authority.",
+      "Modify existing Bottlenecks analysis rules or runtime dependencies.",
+      "Edit files managed by wellmanifest/new-project."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 15,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Register six existing pure/read analysis and rendering functions from src/bottlenecks in a closed DockURI v1 catalog at src/dockuri.json and cover them with stdlib unittest conformance tests.",
+      "components": [
+        {
+          "name": "application",
+          "paths": [
+            "src/dockuri.json",
+            "tests/test_dockuri_manifest.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the merge commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src python3 -m unittest discover -s tests -p 'test_dockuri_manifest.py' -v",
+          "PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src python3 -m pytest -q"
+        ],
+        "evidence": "2/2 new DockURI conformance tests pass with 0 skips and full pytest suite passes."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "./project/governance-check.sh"
+        ],
+        "evidence": "GOV-PASS (0 errors, 0 warnings)."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "wellman check --json",
+          "PYTHONDONTWRITEBYTECODE=1 wellman cotutorial run fleet-check --root . --json"
+        ],
+        "evidence": "Wellman specification passes and CoTutorial fleet-check receipt is verified."
+      }
+    ]
+  }
+}
