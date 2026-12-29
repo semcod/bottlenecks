@@ -1,0 +1,214 @@
+{
+  "schema": "wellmanifest.dockuri/manifest/v1",
+  "app": "semcod-bottlenecks",
+  "version": "1.0.0",
+  "repository": "https://github.com/semcod/bottlenecks",
+  "authority": "catalog_only_no_execution_grant",
+  "grants_execution_authority": false,
+  "operations": [
+    {
+      "id": "analyze_bottlenecks_source",
+      "uri": "proc://semcod-bottlenecks/analyze-source/v1",
+      "description": "Run static AST bottleneck analysis on a Python source code string.",
+      "effects": [
+        "pure"
+      ],
+      "runtimeRef": "src/bottlenecks/code.py:analyze_source",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source"
+        ],
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "complexity_threshold": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "length_threshold": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "analyze_bottlenecks_pipeline",
+      "uri": "proc://semcod-bottlenecks/analyze-pipeline/v1",
+      "description": "Analyze a DAG task graph and/or linear pipeline stage specification for throughput bottlenecks.",
+      "effects": [
+        "pure"
+      ],
+      "runtimeRef": "src/bottlenecks/pipeline.py:analyze_pipeline",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "spec"
+        ],
+        "properties": {
+          "spec": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "id": "analyze_bottlenecks_events",
+      "uri": "proc://semcod-bottlenecks/analyze-events/v1",
+      "description": "Analyze recorded URTLog execution events for latency and unrecovered check bottlenecks.",
+      "effects": [
+        "pure"
+      ],
+      "runtimeRef": "src/bottlenecks/pipeline.py:analyze_events",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "records"
+        ],
+        "properties": {
+          "records": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "op_prefix": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "min_share": {
+            "type": "number",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "analyze_bottlenecks_delivery",
+      "uri": "proc://semcod-bottlenecks/analyze-delivery/v1",
+      "description": "Analyze a native Planfile ticket export, executable queue, or Monag resume JSON file without following inner paths.",
+      "effects": [
+        "read"
+      ],
+      "runtimeRef": "src/bottlenecks/delivery.py:analyze_delivery",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "minLength": 1
+          },
+          "repository": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "since": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "min_repeat": {
+            "type": "integer",
+            "minimum": 2
+          }
+        }
+      }
+    },
+    {
+      "id": "analyze_bottlenecks_metrics",
+      "uri": "proc://semcod-bottlenecks/analyze-metrics/v1",
+      "description": "Convert a host metrics snapshot into ranked system saturation bottleneck findings.",
+      "effects": [
+        "pure"
+      ],
+      "runtimeRef": "src/bottlenecks/system.py:analyze_metrics",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "metrics"
+        ],
+        "properties": {
+          "metrics": {
+            "type": "object"
+          },
+          "cpu_warn": {
+            "type": "number"
+          },
+          "mem_warn": {
+            "type": "number"
+          },
+          "disk_warn": {
+            "type": "number"
+          },
+          "iowait_warn": {
+            "type": "number"
+          },
+          "swap_warn": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    {
+      "id": "render_bottlenecks_report",
+      "uri": "proc://semcod-bottlenecks/render-report/v1",
+      "description": "Render a Bottlenecks Report as deterministic text, JSON, or Markdown output.",
+      "effects": [
+        "pure"
+      ],
+      "runtimeRef": "src/bottlenecks/render.py:render",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "report"
+        ],
+        "properties": {
+          "report": {
+            "type": "object"
+          },
+          "fmt": {
+            "type": "string",
+            "enum": [
+              "text",
+              "json",
+              "markdown",
+              "md"
+            ]
+          },
+          "min_severity": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "top": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          }
+        }
+      }
+    }
+  ]
+}
