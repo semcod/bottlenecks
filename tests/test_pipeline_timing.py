@@ -70,3 +70,45 @@ def test_serial_pipeline_does_not_walk_every_suffix(monkeypatch):
     summary = pipeline.analyze_dag(rows).summary["pipeline"]
     assert summary["makespan"] == 4000
     assert summary["critical_path"] == [str(i) for i in range(4000)]
+
+
+def test_malformed_records_and_lineage_do_not_crash():
+    import json
+    from pathlib import Path
+
+    records = [
+        "bad-entry",
+        None,
+        123,
+        {
+            "kind": "log",
+            "event_id": "ok-1",
+            "status": "succeeded",
+            "uri": {"op_path": "op/demo"},
+            "urt": {"start": "2026-12-29T10:00:00Z", "end": "2026-12-29T10:00:02Z"},
+            "inputs": "urn:str",
+            "outputs": ["urn:raw", None, {"urn": "urn:ok"}, {"urn": 42}],
+        },
+    ]
+    report = pipeline.analyze_events(records)
+    assert report.summary["duration_coverage"] == {
+        "parsed_records": 4,
+        "matching_logs": 1,
+        "other_kinds": 3,
+        "outside_prefix": 0,
+        "missing_bounds": 0,
+        "invalid_bounds": 0,
+        "measured": 1,
+    }
+    assert report.summary["events"]["runs"] == 1
+    runs, _ = pipeline._collect_runs(records, None)
+    assert runs[0]["inputs"] == []
+    assert runs[0]["outputs"] == ["urn:ok"]
+
+    try:
+        from jsonschema import Draft202012Validator
+    except ImportError:
+        return
+    manifest = json.loads((Path(__file__).resolve().parents[1] / "src" / "dockuri.json").read_text(encoding="utf-8"))
+    out_schema = next(op["outputSchema"] for op in manifest["operations"] if op["id"] == "analyze_bottlenecks_events")
+    Draft202012Validator(out_schema).validate(report.to_dict())
