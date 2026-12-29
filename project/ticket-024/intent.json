@@ -1,0 +1,90 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-024",
+  "summary": "guard analyze_events against malformed non-mapping records and lineage entries",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-024/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "src/bottlenecks/pipeline.py",
+    "tests/test_pipeline_timing.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "a384ed2f0ec0b7a25cd968812d61310cefc50c15",
+    "targetBranch": "main",
+    "outcome": "Prevent AttributeError crashes in analyze_events, _collect_runs, and _check_episode_report when records contain non-mapping entries or malformed inputs/outputs lineage fields, counting non-mapping records under duration_coverage.other_kinds and extracting only valid string URNs.",
+    "nonGoals": [
+      "Do not modify src/dockuri.json or change valid event timing/lineage semantics.",
+      "Do not grant execution, review, merge, or acceptance authority.",
+      "Do not add runtime dependencies."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 15,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Skip non-mapping records in _check_episode_report, count them as other_kinds in _collect_runs, and add _extract_urns helper in src/bottlenecks/pipeline.py (keeping module under 500 lines).",
+      "components": [
+        {
+          "name": "bottlenecks-pipeline",
+          "paths": [
+            "src/bottlenecks/pipeline.py",
+            "tests/test_pipeline_timing.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the merge commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_pipeline_timing.py"
+        ],
+        "evidence": "Malformed non-mapping records and inputs/outputs are handled without crashing and match src/dockuri.json outputSchema."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src .venv/bin/python -m pytest -q -p no:cacheprovider tests"
+        ],
+        "evidence": "Full pytest suite passes."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "PYTHONDONTWRITEBYTECODE=1 wellman check",
+          "PYTHONDONTWRITEBYTECODE=1 ./project/governance-check.sh"
+        ],
+        "evidence": "0 errors in wellman check and GOV-PASS from governance-check.sh."
+      }
+    ]
+  }
+}

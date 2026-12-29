@@ -228,6 +228,8 @@ def _check_episode_report(records: Sequence[Mapping[str, Any]], op_prefix: Optio
     opened = {}
     recovered = set()
     for record in records:
+        if not isinstance(record, Mapping):
+            continue
         if record.get("kind") != "log" or record.get("source") != "reflex-check":
             continue
         uri, meta = record.get("uri"), record.get("metadata")
@@ -300,12 +302,27 @@ def analyze_events(records: Sequence[Mapping[str, Any]], op_prefix: Optional[str
     return report
 
 
+def _extract_urns(raw: Any) -> List[str]:
+    if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
+        return []
+    return [
+        urn
+        for item in raw
+        if isinstance(item, Mapping)
+        for urn in (item.get("urn"),)
+        if isinstance(urn, str) and urn
+    ]
+
+
 def _collect_runs(records: Sequence[Mapping[str, Any]], op_prefix: Optional[str]
                   ) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
     runs = []
     coverage = {"parsed_records": len(records), "matching_logs": 0, "other_kinds": 0,
                 "outside_prefix": 0, "missing_bounds": 0, "invalid_bounds": 0, "measured": 0}
     for rec in records:
+        if not isinstance(rec, Mapping):
+            coverage["other_kinds"] += 1
+            continue
         if rec.get("kind") != "log":
             coverage["other_kinds"] += 1
             continue
@@ -335,8 +352,8 @@ def _collect_runs(records: Sequence[Mapping[str, Any]], op_prefix: Optional[str]
             coverage["invalid_bounds"] += 1
             continue
         runs.append({"id": rec.get("event_id"), "op": op, "start": start, "end": end, "dur": end - start,
-                     "status": rec.get("status"), "inputs": [r.get("urn") for r in rec.get("inputs") or ()],
-                     "outputs": [r.get("urn") for r in rec.get("outputs") or ()]})
+                     "status": rec.get("status"), "inputs": _extract_urns(rec.get("inputs")),
+                     "outputs": _extract_urns(rec.get("outputs"))})
     coverage["measured"] = len(runs)
     return runs, coverage
 
