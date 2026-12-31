@@ -26,6 +26,7 @@ The architecture follows [`wellmanifest/nl-dsl-llm`](https://github.com/wellmani
 | `pipeline.analyze` | critical path, choke points, fan-in, serial chains, worker starvation, saturated stages |
 | `pipeline.urtlog` | in **recorded executions** (any urtlog `events.jsonl`): slow, failing or tail-latency operations, the lineage critical path, handoff gaps |
 | `system.sample` | CPU, run queue, I/O wait, memory, swap, full disks (psutil optional) |
+| `gpu.report` | GPU memory and load in a saved [`fixgpu`](https://github.com/semcod/fixgpu) report, with changes since `baseline=FILE`; missing metrics are `unknown` and the GPU is not queried |
 | `history.diff` / `history.trend` / `history.lineage` | new, worsened and resolved bottlenecks between runs; trends; URN lineage |
 | `plan.schedule` / `plan.run_due` | recurring scans as urtlog `PLAN` records |
 
