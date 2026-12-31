@@ -10,6 +10,11 @@ and scheduled scans are ``PLAN`` records (``kind="intent"``, ``status=planned``)
 that :meth:`bottlenecks.engine.Engine.run_due` turns into causal ``LOG`` records
 (``causation_id = plan.event_id``), exactly like ``urtlog.executor.UrtExecutor``.
 
+Before dispatch, a scheduled occurrence gets a durable started LOG. Only a
+matching final LOG settles it. A missing result stays visible in plan.list
+and run_due under unresolved, even after expiry. Reconcile it by appending
+the original result with its plan and run IDs. Never retry by elapsed time.
+
 Storage mirrors urtlog: append-only ``events.jsonl`` (the source of truth) plus a
 disposable SQLite projection indexed by the prefix families ``time_path``,
 ``op_path`` and ``res_path``. Findings get stable fingerprint URNs, which makes
@@ -28,9 +33,11 @@ import os
 import re
 import sqlite3
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from threading import RLock
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 from urllib.parse import quote, urlencode, urlsplit
 
 from .models import Bottleneck, Report
@@ -291,6 +298,7 @@ class UrtlogBridge:
 # ------------------------------------------------------------------- the ledger
 _SCHEMA_SQL = """
 PRAGMA journal_mode=WAL;
+CREATE TABLE IF NOT EXISTS journal_position(id INTEGER PRIMARY KEY CHECK(id=1), offset_bytes INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS events(
     event_id TEXT PRIMARY KEY, kind TEXT NOT NULL, at_us INTEGER NOT NULL,
     range_start_us INTEGER, range_end_us INTEGER, step_seconds INTEGER NOT NULL DEFAULT 0,
@@ -325,9 +333,14 @@ class Ledger:
         self.bridge = bridge if bridge is not None else UrtlogBridge.from_env()
         self.conn = sqlite3.connect(str(self.db_path), timeout=10.0, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
-        self.conn.executescript(_SCHEMA_SQL)
-        if self._needs_rebuild():
-            self.rebuild()
+        self._lock = RLock()
+        try:
+            self.conn.executescript(_SCHEMA_SQL)
+            with self._writer():
+                pass  # Catch up even when the projection is non-empty.
+        except BaseException:
+            self.close()
+            raise
 
     @classmethod
     def from_env(cls) -> Optional["Ledger"]:
@@ -340,75 +353,146 @@ class Ledger:
             self.bridge.close()
 
     # projection ---------------------------------------------------------
-    def _needs_rebuild(self) -> bool:
-        if not self.jsonl_path.exists():
-            return False
-        count = self.conn.execute("SELECT COUNT(*) FROM events").fetchone()[0]
-        return count == 0 and self.jsonl_path.stat().st_size > 0
+    @contextmanager
+    def _writer(self) -> Iterator[None]:
+        # Serialize connections and processes with SQLite, and users of this
+        # shared connection with the lock. Never hold either across a handler.
+        with self._lock, self.conn:
+            self.conn.execute("BEGIN IMMEDIATE")
+            self._replay()
+            yield
+
+    def _mark_position(self, size: int) -> None:
+        self.conn.execute("INSERT OR REPLACE INTO journal_position VALUES (1, ?)", (size,))
+
+    def _replay(self) -> int:
+        """Recover appends flushed before a crash or a failed SQLite commit."""
+        row = self.conn.execute("SELECT offset_bytes FROM journal_position WHERE id=1").fetchone()
+        offset = row[0] if row else 0
+        size = self.jsonl_path.stat().st_size if self.jsonl_path.exists() else 0
+        if size < offset:
+            raise ValueError("events.jsonl is shorter than its projection")
+        # Old versions committed SQLite first. Never silently discard a
+        # SQLite-only outcome when first adopting the journal cursor.
+        legacy = {r[0] for r in self.conn.execute("SELECT event_id FROM events")} if not row else set()
+        count = 0
+        if size > offset:
+            with self.jsonl_path.open("rb") as fh:
+                fh.seek(offset)
+                for line in fh:
+                    # Skipping a torn claim or result could rerun its handler.
+                    if not line.endswith(b"\n"):
+                        raise ValueError("incomplete record in events.jsonl")
+                    if line.strip():
+                        record = json.loads(line)
+                        legacy.discard(record["event_id"])
+                        count += len(self._project_batch(record))
+        if legacy:
+            raise ValueError("legacy SQLite events missing from events.jsonl, reconcile before running plans")
+        if not row or size != offset:
+            self._mark_position(size)
+        return count
 
     def rebuild(self) -> int:
-        """Re-project SQLite from the append-only ``events.jsonl`` (source of truth)."""
-        with self.conn:
-            for table in ("events", "event_urns", "findings"):
+        """Replace the projection atomically, retaining the old one on failure."""
+        with self._lock, self.conn:
+            self.conn.execute("BEGIN IMMEDIATE")
+            size = self.jsonl_path.stat().st_size
+            row = self.conn.execute("SELECT offset_bytes FROM journal_position WHERE id=1").fetchone()
+            if row and size < row[0]:
+                raise ValueError("events.jsonl is shorter than its projection")
+            for table in ("events", "event_urns", "findings", "journal_position"):
                 self.conn.execute(f"DELETE FROM {table}")
-        n = 0
-        with self.jsonl_path.open(encoding="utf-8") as fh:
-            for line in fh:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    rec = json.loads(line)
-                except ValueError:
-                    continue
-                if self._project(rec):
-                    n += 1
-        return n
+            return self._replay()
+
+    def _project_batch(self, record: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """Derive the same next PLAN even if a write ended between lines."""
+        if not self._project(record):
+            return []
+        records = [record]
+        at = (record.get("metadata") or {}).get("next_at_us")
+        if at is not None and record["kind"] == "log":
+            parent = self.get(record["causation_id"])
+            if not parent or parent["kind"] != "intent" or parent["status"] != "planned":
+                raise ValueError("missing parent of recurring plan")
+            step = parent["urt"]["step_seconds"] * 1_000_000
+            delta = at - parent["urt"]["at_us"]
+            if step <= 0 or delta <= 0 or delta % step or record["status"] not in ("succeeded", "failed", "canceled"):
+                raise ValueError("invalid next occurrence")
+            successor = self._repeat(parent, at, record["actor"])
+            if self._project(successor):
+                records.append(successor)
+        return records
 
     def _project(self, record: Dict[str, Any]) -> bool:
         meta = record.get("metadata") or {}
         u = record["urt"]
         start = parse_utc_us(u["start"]) if u.get("start") else None
         end = parse_utc_us(u["end"]) if u.get("end") else None
-        with self.conn:
-            cur = self.conn.execute(
-                "INSERT OR IGNORE INTO events(event_id, kind, at_us, range_start_us, range_end_us, step_seconds,"
-                " time_path, op_path, uri_raw, action_id, input_key, status, stage, run_id, causation_id, summary,"
-                " record_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (record["event_id"], record["kind"], u["at_us"], start, end, u.get("step_seconds") or 0,
-                 u["time_path"], record["uri"]["op_path"], record["uri"]["raw"], meta.get("action_id"),
-                 meta.get("input_key"), record["status"], record.get("stage"), record.get("run_id"),
-                 record.get("causation_id"), record.get("summary", ""),
-                 json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=False)))
-            if cur.rowcount == 0:
-                return False
-            rows = [(record["event_id"], direction, ref["urn"], ref.get("res_path") or res_prefix_path(ref["urn"]),
-                     ref.get("role"), ref.get("digest"))
-                    for direction, key in (("in", "inputs"), ("out", "outputs")) for ref in record.get(key) or ()]
-            self.conn.executemany("INSERT OR IGNORE INTO event_urns VALUES (?,?,?,?,?,?)", rows)
-            for f in meta.get("findings") or ():
-                self.conn.execute(
-                    "INSERT OR IGNORE INTO findings VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                    (record.get("run_id"), record["event_id"], f["fingerprint"], f["urn"], f["domain"], f["kind"],
-                     f["location"], f["severity"], f["score"], f.get("message", ""), f.get("suggestion", "")))
+        cur = self.conn.execute(
+            "INSERT INTO events(event_id, kind, at_us, range_start_us, range_end_us, step_seconds,"
+            " time_path, op_path, uri_raw, action_id, input_key, status, stage, run_id, causation_id, summary,"
+            " record_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(event_id) DO NOTHING",
+            (record["event_id"], record["kind"], u["at_us"], start, end, u.get("step_seconds") or 0,
+             u["time_path"], record["uri"]["op_path"], record["uri"]["raw"], meta.get("action_id"),
+             meta.get("input_key"), record["status"], record.get("stage"), record.get("run_id"),
+             record.get("causation_id"), record.get("summary", ""),
+             json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=False)))
+        if cur.rowcount == 0:
+            return False
+        rows = [(record["event_id"], direction, ref["urn"], ref.get("res_path") or res_prefix_path(ref["urn"]),
+                 ref.get("role"), ref.get("digest"))
+                for direction, key in (("in", "inputs"), ("out", "outputs")) for ref in record.get(key) or ()]
+        self.conn.executemany("INSERT OR IGNORE INTO event_urns VALUES (?,?,?,?,?,?)", rows)
+        for f in meta.get("findings") or ():
+            self.conn.execute(
+                "INSERT OR IGNORE INTO findings VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (record.get("run_id"), record["event_id"], f["fingerprint"], f["urn"], f["domain"], f["kind"],
+                 f["location"], f["severity"], f["score"], f.get("message", ""), f.get("suggestion", "")))
         return True
 
+    def _plan_transition_allowed(self, record: Dict[str, Any]) -> bool:
+        """Check the current occurrence under the same lock as its append."""
+        cause = record.get("causation_id")
+        if not cause or record["kind"] != "log":
+            return True
+        plan = self.conn.execute(
+            "SELECT 1 FROM events WHERE event_id=? AND kind='intent' AND status='planned'", (cause,))
+        if plan.fetchone() is None:
+            return record["status"] != "started"
+        prior = self.conn.execute(
+            "SELECT status, run_id FROM events WHERE kind='log' AND causation_id=?", (cause,)).fetchall()
+        if not prior:
+            return True  # First claim or a misfire with no handler.
+        return (len(prior) == 1 and prior[0]["status"] == "started" and record["status"] != "started"
+                and prior[0]["run_id"] == record.get("run_id"))
+
     def append(self, record: Dict[str, Any]) -> bool:
-        """Append idempotently (same event_id → ignored) to JSONL + projection (+ urtlog mirror)."""
-        if not self._project(record):
-            return False
-        with self.jsonl_path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n")
+        """Flush an outcome and any next occurrence together before SQLite commits."""
+        with self._writer():
+            if not self._plan_transition_allowed(record):
+                return False
+            records = self._project_batch(record)
+            if not records:
+                return False
+            with self.jsonl_path.open("a", encoding="utf-8") as fh:
+                fh.write("".join(json.dumps(r, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n"
+                                 for r in records))
+                fh.flush()
+                os.fsync(fh.fileno())
+                self._mark_position(os.fstat(fh.fileno()).st_size)
         if self.bridge is not None:
-            self.bridge.append(record)
+            for item in records:
+                self.bridge.append(item)
         return True
 
     # writers ------------------------------------------------------------
     def record_run(self, *, action_id: str, base_uri: str, arguments: Dict[str, Any], canonical: str,
                    input_key: str, start_us: int, end_us: int, status: str, report: Optional[Report] = None,
                    data: Any = None, error: Optional[str] = None, causation_id: Optional[str] = None,
-                   source_layer: str = "direct_dsl") -> Dict[str, Any]:
-        run_id = f"run-{uuid.uuid4().hex[:12]}"
+                   source_layer: str = "direct_dsl", run_id: Optional[str] = None,
+                   successor: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        run_id = run_id or f"run-{uuid.uuid4().hex[:12]}"
         uri = build_action_uri(base_uri, arguments)
         inputs = [_data_ref(f"urn:bottlenecks:input:{input_key}", "command", ni_digest(canonical.encode("utf-8")))]
         outputs: List[Dict[str, Any]] = []
@@ -439,38 +523,75 @@ class Ledger:
         record = build_record(kind="log", uri=uri, at_us=start_us, start_us=start_us,
                               end_us=max(end_us, start_us + 1), inputs=inputs, outputs=outputs, status=status,
                               run_id=run_id, causation_id=causation_id, summary=summary, metadata=meta,
+                              event_id=f"evt-{short_hash('result:' + run_id)}" if causation_id else None,
                               actor=self.actor)
-        self.append(record)
+        if successor:
+            record["metadata"]["next_at_us"] = successor["urt"]["at_us"]
+        if not self.append(record):
+            raise ValueError("run already recorded or claim no longer current")
         return record
 
-    def schedule(self, *, action_id: str, base_uri: str, arguments: Dict[str, Any], canonical: str,
-                 at_us: int, step_seconds: int = 0, window_seconds: int = 0) -> Dict[str, Any]:
-        window = window_seconds or max(step_seconds, 60)
+    @staticmethod
+    def _plan_record(action_id: str, uri: str, canonical: str, at_us: int,
+                     step_seconds: int, window: int, actor: str) -> Dict[str, Any]:
         input_key = short_hash(canonical)
-        record = build_record(
-            kind="intent", uri=build_action_uri(base_uri, arguments), at_us=at_us, start_us=at_us,
+        return build_record(
+            kind="intent", uri=uri, at_us=at_us, start_us=at_us,
             end_us=at_us + window * 1_000_000, step_seconds=step_seconds,
             inputs=[_data_ref(f"urn:bottlenecks:input:{input_key}", "command",
                               ni_digest(canonical.encode("utf-8")), planned=True)],
             outputs=[_data_ref(f"urn:bottlenecks:report:planned-{input_key}-{at_us}", "report", planned=True)],
-            status="planned", summary=f"PLAN {canonical}", actor=self.actor,
+            status="planned", summary=f"PLAN {canonical}", actor=actor,
             metadata={"action_id": action_id, "input_key": input_key, "canonical_dsl": canonical,
                       "window_seconds": window})
+
+    def schedule(self, *, action_id: str, base_uri: str, arguments: Dict[str, Any], canonical: str,
+                 at_us: int, step_seconds: int = 0, window_seconds: int = 0) -> Dict[str, Any]:
+        record = self._plan_record(action_id, build_action_uri(base_uri, arguments), canonical, at_us,
+                                   step_seconds, window_seconds or max(step_seconds, 60), self.actor)
         self.append(record)
         return record
 
-    def cancel(self, plan: Dict[str, Any], reason: str, at: Optional[int] = None) -> Dict[str, Any]:
-        t = at or now_us()
+    def next_occurrence(self, plan: Dict[str, Any], now: int) -> Optional[Dict[str, Any]]:
+        """Choose the first subsequent slot whose window is still open."""
+        step = plan["urt"]["step_seconds"] * 1_000_000
+        if step <= 0:
+            return None
+        at = plan["urt"]["at_us"]
+        window = plan["metadata"]["window_seconds"] * 1_000_000
+        slots = max(1, (now - window - at + step - 1) // step)
+        return self._repeat(plan, at + slots * step, self.actor)
+
+    def _repeat(self, plan: Dict[str, Any], at: int, actor: str) -> Dict[str, Any]:
+        meta = plan["metadata"]
+        return self._plan_record(meta["action_id"], plan["uri"]["raw"], meta["canonical_dsl"], at,
+                                 plan["urt"]["step_seconds"], meta["window_seconds"], actor)
+
+    def claim(self, plan: Dict[str, Any], at: int) -> Optional[str]:
+        """Reserve an occurrence durably. A stale poll cannot take it twice."""
+        run_id = f"run-{uuid.uuid4().hex[:12]}"
+        record = build_record(kind="log", uri=plan["uri"]["raw"], at_us=at, status="started",
+                              event_id=f"evt-{short_hash('claim:' + plan['event_id'])}",
+                              causation_id=plan["event_id"], run_id=run_id, actor=self.actor,
+                              metadata={"action_id": (plan.get("metadata") or {}).get("action_id")})
+        return run_id if self.append(record) else None
+
+    def cancel(self, plan: Dict[str, Any], reason: str, at: Optional[int] = None,
+               run_id: Optional[str] = None, successor: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+        t = now_us() if at is None else at
         record = build_record(kind="log", uri=plan["uri"]["raw"], at_us=t, inputs=plan["inputs"], outputs=(),
+                              event_id=f"evt-{short_hash('cancel:' + plan['event_id'])}", run_id=run_id,
                               status="canceled", causation_id=plan["event_id"], summary=f"canceled: {reason}",
                               metadata={"action_id": (plan.get("metadata") or {}).get("action_id"), "reason": reason},
                               actor=self.actor)
-        self.append(record)
-        return record
+        if successor:
+            record["metadata"]["next_at_us"] = successor["urt"]["at_us"]
+        return record if self.append(record) else None
 
     # readers ------------------------------------------------------------
     def _records(self, sql: str, params: Iterable[Any]) -> List[Dict[str, Any]]:
-        return [json.loads(r["record_json"]) for r in self.conn.execute(sql, tuple(params))]
+        with self._lock:
+            return [json.loads(r["record_json"]) for r in self.conn.execute(sql, tuple(params))]
 
     def get(self, event_id: str) -> Optional[Dict[str, Any]]:
         rows = self._records("SELECT record_json FROM events WHERE event_id=?", (event_id,))
@@ -478,8 +599,10 @@ class Ledger:
 
     def query(self, *, kind: Optional[str] = None, status: Optional[str] = None, op_prefix: Optional[str] = None,
               time_prefix: Optional[str] = None, res_prefix: Optional[str] = None, action_id: Optional[str] = None,
-              limit: int = 50) -> List[Dict[str, Any]]:
+              limit: int = 50, completed_only: bool = False) -> List[Dict[str, Any]]:
         where, params = [], []
+        if completed_only:
+            where.append("e.kind='log' AND e.status!='started'")
         for col, val in (("kind", kind), ("status", status), ("action_id", action_id)):
             if val:
                 where.append(f"e.{col}=?")
@@ -497,7 +620,7 @@ class Ledger:
 
     def runs(self, action_id: Optional[str] = None, limit: int = 20) -> List[Dict[str, Any]]:
         out = []
-        for rec in self.query(kind="log", action_id=action_id, limit=limit):
+        for rec in self.query(kind="log", action_id=action_id, limit=limit, completed_only=True):
             m = rec.get("metadata") or {}
             out.append({"run_id": rec.get("run_id"), "event_id": rec["event_id"], "at": rec["urt"]["at"],
                         "action": m.get("action_id"), "status": rec["status"], "dsl": m.get("canonical_dsl"),
@@ -512,7 +635,8 @@ class Ledger:
     def _run_row(self, ref: Optional[str]) -> Optional[sqlite3.Row]:
         if not ref:
             return None
-        return self.conn.execute("SELECT * FROM events WHERE kind='log' AND (run_id=? OR event_id=?)",
+        return self.conn.execute("SELECT * FROM events WHERE kind='log' AND status!='started'"
+                                 " AND (run_id=? OR event_id=?)",
                                  (ref, ref)).fetchone()
 
     def diff(self, base: Optional[str] = None, head: Optional[str] = None,
@@ -565,10 +689,35 @@ class Ledger:
         rows = [dict(r, at=format_utc_us(r["at_us"])) for r in self.conn.execute(sql, params + [int(limit)])]
         return list(reversed(rows))
 
+    def confirmed_outcome(self, plan_id: str, run_id: str, status: str) -> bool:
+        """Check a lost acknowledgement against the journal before reporting it."""
+        with self._writer():
+            return self.conn.execute(
+                "SELECT 1 FROM events WHERE kind='log' AND causation_id=? AND run_id=? AND status=?",
+                (plan_id, run_id, status)).fetchone() is not None
+
+    def plan_state(self) -> Tuple[List[Dict[str, Any]], List[Dict[str, str]]]:
+        """Read pending and started occurrences from the same journal snapshot."""
+        pending, unresolved = [], []
+        with self._writer():
+            rows = self.conn.execute(
+                "SELECT p.event_id, p.record_json, s.event_id AS claim, s.run_id FROM events p"
+                " LEFT JOIN events s ON s.causation_id=p.event_id AND s.kind='log' AND s.status='started'"
+                " WHERE p.kind='intent' AND p.status='planned' AND NOT EXISTS"
+                " (SELECT 1 FROM events t WHERE t.kind='log' AND t.causation_id=p.event_id"
+                " AND t.status!='started') ORDER BY p.at_us")
+            for row in rows:
+                if row["claim"] is None:
+                    pending.append(json.loads(row["record_json"]))
+                else:
+                    unresolved.append({"plan": row["event_id"], "run": row["run_id"]})
+        return pending, unresolved
+
     def pending_plans(self) -> List[Dict[str, Any]]:
-        return self._records(
-            "SELECT record_json FROM events p WHERE p.kind='intent' AND p.status='planned' AND NOT EXISTS"
-            " (SELECT 1 FROM events l WHERE l.kind='log' AND l.causation_id=p.event_id) ORDER BY p.at_us", ())
+        return self.plan_state()[0]
+
+    def unresolved_plans(self) -> List[Dict[str, str]]:
+        return self.plan_state()[1]
 
     def lineage(self, urn: str) -> Dict[str, Any]:
         """Which run produced a URN (``out``) and which runs consumed it (``in``)."""
