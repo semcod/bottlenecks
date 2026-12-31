@@ -3,6 +3,7 @@ import copy
 import io
 import json
 from contextlib import redirect_stdout
+from importlib.util import find_spec
 from unittest.mock import patch
 
 import pytest
@@ -112,9 +113,19 @@ def _contract(name, unit="B/s"):
                        "inputSchema": _object(), "outputSchema": output}]}
 
 
+@pytest.fixture
+def apifit():
+    # Without the optional wheel, tests/apifit can appear as an empty namespace.
+    spec = find_spec("apifit")
+    if spec is None or spec.origin is None:
+        pytest.skip("optional ApiFit wheel is not installed")
+    import apifit as library
+
+    return library
+
+
 @pytest.mark.parametrize("metrics", [m for m, _ in WINDOWS])
-def test_apifit_decoded_reports(metrics):
-    apifit = pytest.importorskip("apifit")
+def test_apifit_decoded_reports(metrics, apifit):
     results = reports(metrics)
     for name, result in results.items():
         fit = apifit.fit(_contract("dsl"), _contract(name), "dsl", {}, reply=result)
@@ -122,8 +133,7 @@ def test_apifit_decoded_reports(metrics):
         assert fit["response"] == results["dsl"]
 
 
-def test_apifit_refuses_wrong_unit_or_count_type():
-    apifit = pytest.importorskip("apifit")
+def test_apifit_refuses_wrong_unit_or_count_type(apifit):
     result = reports(WINDOWS[2][0])["rest"]
     with pytest.raises(apifit.Incompatible, match="incompatible_semantics"):
         apifit.fit(_contract("dsl"), _contract("rest", "MiB/s"), "dsl", {}, reply=result)
