@@ -1,0 +1,76 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-026",
+  "summary": "Compare saved fixgpu reports",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-026/**",
+    "src/bottlenecks/actions.py",
+    "src/bottlenecks/gpu.py",
+    "tests/test_gpu.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "7b4b43e150ba754ed9c544e354840e75bb8fe951",
+    "outcome": "Saved fixgpu reports can be compared without querying the GPU again.",
+    "complexity": "S",
+    "estimatedMinutes": 30,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "nonGoals": [
+      "No GPU access and no dependency on fixgpu.",
+      "Documentation follows in an integration ticket."
+    ],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Read the exported JSON in one analyzer and register it as gpu.report, so the CLI, REST, MCP and the ledger work unchanged.",
+      "components": [
+        {
+          "name": "gpu-analyzer",
+          "paths": [
+            "src/bottlenecks/gpu.py",
+            "src/bottlenecks/actions.py",
+            "tests/test_gpu.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "New action gpu.report source=FILE [baseline=FILE]"
+      ],
+      "dataChanges": [],
+      "rollback": "Revert the change.",
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      }
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_gpu.py"
+        ],
+        "evidence": "A fixed report is compared with a baseline; missing metrics are unknown."
+      }
+    ]
+  }
+}

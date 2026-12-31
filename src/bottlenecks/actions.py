@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from .code import analyze_code
 from .delivery import analyze_delivery
+from .gpu import analyze_gpu
 from .ledger import LedgerNotConfigured, findings_to_report, load_events, now_us, parse_duration_seconds, parse_utc_us
 from .models import Report
 from .pipeline import analyze_events, analyze_pipeline
@@ -93,6 +94,10 @@ def build_registry(engine: "Engine") -> ActionRegistry:
                         effects=("read",), menu="Pipeline"))
     reg.register(Action("system", "sample", "Sample host CPU / load / I/O wait / memory / swap / disk", system_sample, (
         Param("interval", "number", default=0.5), Param("mounts", "array", default=["/"]), sev, top),
+        effects=("read",), menu="System"))
+    reg.register(Action("gpu", "report", "GPU signals in a saved fixgpu report; the GPU is not queried", analyze_gpu, (
+        Param("source", "string", required=True, description="JSON file written by fixgpu --out"),
+        Param("baseline", "string", description="earlier report from the same host to compare with"), sev, top),
         effects=("read",), menu="System"))
     reg.register(Action("scan", "all", "Code scan + system sample in one report", scan_all, (
         Param("path", "array", default=["."]), Param("interval", "number", default=0.5), sev, top),
