@@ -525,3 +525,13 @@ code_parsers:
     - <!--
     - -->
     entity_pattern: ^#+\s+(.+)$
+governance:
+  delivery:
+    default_mode: pull-request
+    allowed_modes:
+    - pull-request
+    - publish-only
+    require_goal_a: true
+    require_clean_governance: true
+    remote: origin
+    base_branch: main

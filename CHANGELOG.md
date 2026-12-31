@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-31
+
+### Added
+- `gpu.report` reads a saved `fixgpu` report and compares it with a baseline; missing metrics are `unknown`.
+- `delivery.planfile` analyzes Planfile exports and Monag resume snapshots: blocked, waiting and repeated tickets.
+- `system.sample` reports Linux pressure stalls, runnable and blocked processes, and active swap traffic.
+- `pipeline.urtlog` reports duration coverage and the first check that never recovered.
+- Exact Polish and English questions can go through the optional `apifit` library.
+- Read-only DockURI catalog with typed output schemas.
+
+### Fixed
+- Paths in a question no longer influence which action is chosen.
+- Malformed records and lineage in an event log no longer stop the analysis.
+
+### Changed
+- Serial pipelines are scanned without quadratic cost, and question matching is cheaper.
+
 ## [0.2.0] - 2026-11-21
 
 ### Added

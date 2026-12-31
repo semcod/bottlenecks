@@ -1,0 +1,74 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-028",
+  "summary": "Declare the goal delivery policy and the 0.3.0 changes",
+  "workstream": "governance",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-028/**",
+    "goal.yaml",
+    "CHANGELOG.md",
+    "TODO.md"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "4c1039bac71901c342adc3de217882b462ccfd09",
+    "outcome": "Declare the goal delivery policy and the 0.3.0 changes.",
+    "complexity": "S",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "nonGoals": [
+      "No code changes."
+    ],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Merge the release metadata first; goal -a then publishes from a clean main.",
+      "components": [
+        {
+          "name": "release",
+          "paths": [
+            "goal.yaml",
+            "CHANGELOG.md",
+            "TODO.md"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "rollback": "Revert the change; a published version can only be yanked.",
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      }
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q",
+          "./project/governance-check.sh --base origin/main"
+        ],
+        "evidence": "The suite and the gate pass."
+      }
+    ]
+  }
+}
