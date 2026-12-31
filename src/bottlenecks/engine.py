@@ -74,7 +74,8 @@ class Engine:
 
     # ------------------------------------------------------------ execute
     def execute(self, command: Any, source_layer: str = "direct_dsl", confirmed: bool = True,
-                causation_id: Optional[str] = None) -> DSLResult:
+                causation_id: Optional[str] = None, run_id: Optional[str] = None,
+                successor: Optional[Dict[str, Any]] = None) -> DSLResult:
         trace = uuid.uuid4().hex[:8]
         t0 = time.perf_counter()
         raw = command.to_canonical_string() if isinstance(command, DSLCommand) else (
@@ -121,11 +122,14 @@ class Engine:
                 rec = self.ledger.record_run(action_id=action.id, base_uri=action.uri, arguments={**call_args},
                                              canonical=canonical, input_key=input_key, start_us=started,
                                              end_us=ended, status=status, report=report, data=data, error=error,
-                                             causation_id=causation_id, source_layer=source_layer)
+                                             causation_id=causation_id, source_layer=source_layer, run_id=run_id,
+                                             successor=successor)
                 meta.update(eventId=rec["event_id"], runId=rec["run_id"], urtlog=rec["dsl"])
             except Exception as exc:  # noqa: BLE001 - ledger must never hide the analysis result
                 meta["ledgerError"] = str(exc)
         meta["executionTimeMs"] = round((time.perf_counter() - t0) * 1000, 3)
+        if action.id == "plan.run_due" and data and data.get("errors"):
+            return DSLResult(False, "EXECUTION_ERROR", data, data["errors"], meta)
         if status == "failed":
             return DSLResult(False, "EXECUTION_ERROR", None, [{"code": "HANDLER_EXCEPTION", "message": error or ""}],
                              meta)
@@ -198,38 +202,48 @@ class Engine:
         """urtlog-style executor: run due PLANs, cancel misfires, materialise next occurrences."""
         if self.ledger is None:
             raise LedgerNotConfigured("plan execution needs a ledger (--state DIR / BOTTLENECKS_STATE_DIR)")
-        t = now or now_us()
+        t = now_us() if now is None else now
         summary: Dict[str, List[Any]] = {"executed": [], "canceled": [], "waiting": [], "scheduled_next": []}
         for plan in self.ledger.pending_plans():
             urt = plan["urt"]
-            at, step = urt["at_us"], int(urt.get("step_seconds") or 0)
+            at = urt["at_us"]
             window_end = at + int((plan.get("metadata") or {}).get("window_seconds") or 60) * 1_000_000
             canonical = (plan.get("metadata") or {}).get("canonical_dsl", "")
             if t < at:
                 summary["waiting"].append({"plan": plan["event_id"], "at": urt["at"]})
                 continue
+            action = self.registry.get((plan.get("metadata") or {}).get("action_id", ""))
+            successor = self.ledger.next_occurrence(plan, t) if action is not None else None
             if t > window_end:
-                self.ledger.cancel(plan, "misfire: execution window elapsed", at=t)
+                if not self.ledger.cancel(plan, "misfire: execution window elapsed", at=t, successor=successor):
+                    continue
                 summary["canceled"].append({"plan": plan["event_id"], "reason": "misfire"})
             else:
+                run_id = self.ledger.claim(plan, t)
+                if run_id is None:
+                    continue
                 res = self.execute(canonical, source_layer="plan_executor", confirmed=True,
-                                   causation_id=plan["event_id"])
-                if res.meta.get("eventId") is None:  # not recorded (e.g. validation error) – settle explicitly
-                    self.ledger.cancel(plan, f"{res.status}: {res.errors[0]['message'] if res.errors else ''}", at=t)
+                                   causation_id=plan["event_id"], run_id=run_id, successor=successor)
+                if "ledgerError" in res.meta:
+                    # Loss of the reply alone does not imply failure. Only an
+                    # exact terminal record can settle the same attempt.
+                    status = "succeeded" if res.success else "failed"
+                    if not self.ledger.confirmed_outcome(plan["event_id"], run_id, status):
+                        summary.setdefault("errors", []).append({
+                            "code": "PLAN_OUTCOME_UNKNOWN",
+                            "message": f"Reconcile plan {plan['event_id']} and run {run_id} before retrying",
+                        })
+                        continue
+                elif res.meta.get("eventId") is None:  # e.g. invalid command
+                    reason = f"{res.status}: {res.errors[0]['message'] if res.errors else ''}"
+                    self.ledger.cancel(plan, reason, at=t, run_id=run_id, successor=successor)
                 summary["executed"].append({"plan": plan["event_id"], "status": res.status,
-                                            "run": res.meta.get("runId"), "dsl": canonical})
-            if step > 0:
-                nxt = at + step * 1_000_000
-                window = window_end - at
-                while nxt + window < t:
-                    nxt += step * 1_000_000
-                action = self.registry.get((plan.get("metadata") or {}).get("action_id", ""))
-                if action is not None:
-                    _, _, bound = self.compile(canonical)
-                    rec = self.ledger.schedule(action_id=action.id, base_uri=action.uri, arguments=bound,
-                                               canonical=canonical, at_us=nxt, step_seconds=step,
-                                               window_seconds=window // 1_000_000)
-                    summary["scheduled_next"].append({"plan": rec["event_id"], "at": rec["urt"]["at"]})
+                                            "run": run_id, "dsl": canonical})
+            if successor:
+                summary["scheduled_next"].append({"plan": successor["event_id"], "at": successor["urt"]["at"]})
+        unresolved = self.ledger.unresolved_plans()
+        if unresolved:
+            summary["unresolved"] = unresolved
         return summary
 
 

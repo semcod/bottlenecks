@@ -155,9 +155,13 @@ def build_registry(engine: "Engine") -> ActionRegistry:
         return engine.run_due(parse_utc_us(now) if now else None)
 
     def plan_list() -> Dict[str, Any]:
-        plans = _require_ledger(engine).pending_plans()
-        return {"plans": [{"plan": p["event_id"], "at": p["urt"]["at"], "step_seconds": p["urt"]["step_seconds"],
-                           "dsl": (p.get("metadata") or {}).get("canonical_dsl"), "record": p["dsl"]} for p in plans]}
+        plans, unresolved = _require_ledger(engine).plan_state()
+        result = {"plans": [{"plan": p["event_id"], "at": p["urt"]["at"], "step_seconds": p["urt"]["step_seconds"],
+                             "dsl": (p.get("metadata") or {}).get("canonical_dsl"), "record": p["dsl"]}
+                            for p in plans]}
+        if unresolved:
+            result["unresolved"] = unresolved
+        return result
 
     reg.register(Action("plan", "schedule", "Schedule a (recurring) DSL command as an urtlog PLAN record",
                         plan_schedule, (Param("command", "string", required=True, description="canonical DSL"),
