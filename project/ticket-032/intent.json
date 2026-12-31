@@ -1,0 +1,77 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-032",
+  "summary": "Prepare bottlenecks 0.3.1 release bump",
+  "workstream": "integration",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-032/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "VERSION",
+    "pyproject.toml",
+    "uv.lock"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "c907eb16d01b3a1af2a5bb9bad3f659c25d0f596",
+    "targetBranch": "main",
+    "outcome": "Bumps bottlenecks package version from 0.3.0 to 0.3.1 in VERSION, pyproject.toml, and uv.lock to prepare a release covering PR #37 and PR #39 without publishing to PyPI.",
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxAffectedComponents": 1,
+      "maxImplementationFiles": 3,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "nonGoals": [
+      "Publish to PyPI or push release tags",
+      "Modify source logic or tests"
+    ],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Follow the exact pattern of ticket-029 (PR #36): update VERSION, pyproject.toml, and the bottlenecks entry in uv.lock to 0.3.1.",
+      "components": [
+        {
+          "name": "packaging",
+          "paths": [
+            "VERSION",
+            "pyproject.toml",
+            "uv.lock"
+          ]
+        }
+      ],
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "responsibilityChanges": false,
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the merge commit."
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "git diff VERSION pyproject.toml uv.lock",
+          "./project/governance-check.sh"
+        ],
+        "evidence": "Only bottlenecks version moves 0.3.0 -> 0.3.1 and governance passes."
+      }
+    ]
+  }
+}
