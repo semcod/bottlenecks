@@ -1,0 +1,81 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-031",
+  "summary": "Document PR merge latency bottlenecks (PLF-44467)",
+  "workstream": "integration",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P1",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-031/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "docs/INFORMATION/PR_MERGE_LATENCY_BOTTLENECKS_PLF_44467.md",
+    "docs/README.md"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "3aaf5a904442c7c659faaf3172b20e4dec2cc8c7",
+    "targetBranch": "main",
+    "outcome": "Host CPU/swap/OneDev baseline and non-bypass remediations for PLF-44467 are documented cleanly under docs/INFORMATION/.",
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxAffectedComponents": 1,
+      "maxImplementationFiles": 2,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "nonGoals": [
+      "Mutate host systemd units, swap, or running llama-server processes",
+      "Bypass GOV-BRANCH-LIFECYCLE-002 or delete foreign branches"
+    ],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Record PLF-44467 baseline and non-bypass remediation proposals in one documentation file indexed from docs/README.md.",
+      "components": [
+        {
+          "name": "docs",
+          "paths": [
+            "docs/INFORMATION/PR_MERGE_LATENCY_BOTTLENECKS_PLF_44467.md",
+            "docs/README.md"
+          ]
+        }
+      ],
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "responsibilityChanges": false,
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the merge commit."
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "test -s docs/INFORMATION/PR_MERGE_LATENCY_BOTTLENECKS_PLF_44467.md"
+        ],
+        "evidence": "Baseline metrics and OneDev serial queue cost recorded."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "./project/governance-check.sh"
+        ],
+        "evidence": "Governance passes with non-bypass remediation proposals."
+      }
+    ]
+  }
+}
