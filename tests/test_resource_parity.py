@@ -1,9 +1,12 @@
-"""G30. Exercise native interfaces with a fixed sampler and no transport sockets."""
+"""G30. Exercise native interfaces with a fixed sampler and no transport sockets.
+
+Run the additional mandatory-library check with the approved wheel from
+tests/apifit/requirements.txt and PYTHONPATH=src python tests/test_resource_parity.py.
+"""
 import copy
 import io
 import json
 from contextlib import redirect_stdout
-from importlib.util import find_spec
 from unittest.mock import patch
 
 import pytest
@@ -113,29 +116,64 @@ def _contract(name, unit="B/s"):
                        "inputSchema": _object(), "outputSchema": output}]}
 
 
-@pytest.fixture
-def apifit():
-    # Without the optional wheel, tests/apifit can appear as an empty namespace.
-    spec = find_spec("apifit")
-    if spec is None or spec.origin is None:
-        pytest.skip("optional ApiFit wheel is not installed")
-    import apifit as library
-
-    return library
-
-
-@pytest.mark.parametrize("metrics", [m for m, _ in WINDOWS])
-def test_apifit_decoded_reports(metrics, apifit):
-    results = reports(metrics)
-    for name, result in results.items():
-        fit = apifit.fit(_contract("dsl"), _contract(name), "dsl", {}, reply=result)
-        assert fit["executed"] is False and fit["responseStatus"] == "validated"
-        assert fit["response"] == results["dsl"]
+def _check_envelope(report, metrics):
+    if type(report["count"]) is not int or type(report["shown"]) is not int:
+        raise ValueError("invalid cardinality")
+    if report["count"] != report["shown"] or report["count"] != len(report["items"]):
+        raise ValueError("unexpected truncation")
+    if report["summary"]["system"] != metrics:
+        raise ValueError("different observations")
+    for item in report["items"]:
+        if item["kind"] == "swapping" and (
+            item["metrics"].get("swap_io_bytes_per_second") != metrics.get("swap_io_bytes_per_second")
+        ):
+            raise ValueError("changed swap rate")
 
 
-def test_apifit_refuses_wrong_unit_or_count_type(apifit):
+@pytest.mark.parametrize("field,bad,reason", [
+    ("count", True, "invalid cardinality"),
+    ("shown", 1, "unexpected truncation"),
+    ("summary", {"system": {}}, "different observations"),
+])
+def test_reject_inconsistent_reports(field, bad, reason):
+    metrics = WINDOWS[2][0]
+    report = reports(metrics)["rest"]
+    _check_envelope(report, metrics)
+    with pytest.raises(ValueError, match=reason):
+        _check_envelope({**report, field: bad}, metrics)
+
+
+def test_swap_traffic_is_preserved_in_findings():
+    metrics = WINDOWS[2][0]
+    for report in reports(metrics).values():
+        _check_envelope(report, metrics)
+        swap, = [item for item in report["items"] if item["kind"] == "swapping"]
+        swap["metrics"]["swap_io_bytes_per_second"] = {"in": 0, "out": 3}
+        with pytest.raises(ValueError, match="changed swap rate"):
+            _check_envelope(report, metrics)
+
+
+def verify_apifit():
+    """Explicit local integration gate. Missing or broken ApiFit is a hard failure here."""
+    import apifit
+
+    for metrics, _ in WINDOWS:
+        results = reports(metrics)
+        for name, result in results.items():
+            _check_envelope(result, metrics)
+            fit = apifit.fit(_contract("dsl"), _contract(name), "dsl", {}, reply=result)
+            assert fit["executed"] is False and fit["responseStatus"] == "validated"
+            assert fit["response"] == results["dsl"]
+
     result = reports(WINDOWS[2][0])["rest"]
     with pytest.raises(apifit.Incompatible, match="incompatible_semantics"):
         apifit.fit(_contract("dsl"), _contract("rest", "MiB/s"), "dsl", {}, reply=result)
     with pytest.raises(apifit.Incompatible, match="response_source"):
         apifit.fit(_contract("dsl"), _contract("rest"), "dsl", {}, reply={**result, "count": True})
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("verification requires assertions")
+    verify_apifit()
+    print("ApiFit validated 16 decoded reports and rejected 2 incompatible replies")
